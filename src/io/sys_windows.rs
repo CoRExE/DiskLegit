@@ -15,19 +15,19 @@ impl DeviceImpl {
         let mut options = OpenOptions::new();
         options.read(true).write(true);
 
-        // FILE_FLAG_NO_BUFFERING désactive le cache
-        // FILE_FLAG_WRITE_THROUGH garantit l'écriture sur le disque
+        // FILE_FLAG_NO_BUFFERING disables filesystem caching
+        // FILE_FLAG_WRITE_THROUGH forces direct disk writes
         options.custom_flags(FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH);
 
         let file = options.open(path)
-            .with_context(|| format!("Impossible d'ouvrir le périphérique {}. Vérifiez vos privilèges (Administrateur).", path))?;
+            .with_context(|| crate::i18n::windows_open_error_admin(path))?;
 
         use std::os::windows::io::AsRawHandle;
         let handle = file.as_raw_handle() as isize;
         let mut bytes_returned = 0;
 
         unsafe {
-            // FSCTL_LOCK_VOLUME: Verrouille le volume pour empêcher l'OS d'interférer
+            // FSCTL_LOCK_VOLUME: Locks the volume to prevent filesystem interference
             let fsctl_lock_volume = 0x90018;
             windows_sys::Win32::System::IO::DeviceIoControl(
                 handle as _,
@@ -40,7 +40,7 @@ impl DeviceImpl {
                 std::ptr::null_mut(),
             );
 
-            // FSCTL_DISMOUNT_VOLUME: Démonte le volume (fortement recommandé avant écriture brute)
+            // FSCTL_DISMOUNT_VOLUME: Dismounts the volume (strongly recommended before raw writes)
             let fsctl_dismount_volume = 0x90020;
             windows_sys::Win32::System::IO::DeviceIoControl(
                 handle as _,
@@ -55,7 +55,9 @@ impl DeviceImpl {
         }
 
         let device = Self { file };
-        let sector_size = 4096; // Sur Windows, NO_BUFFERING exige des accès alignés sur la taille des secteurs du disque.
+        
+        // On Windows, FILE_FLAG_NO_BUFFERING requires sector-aligned access.
+        let sector_size = 4096;
 
         Ok(BlockDevice {
             inner: device,
@@ -76,8 +78,8 @@ impl DeviceImpl {
     }
 
     pub fn size(&self) -> Result<u64> {
-        // Sur Windows, demander les metadata d'un lecteur physique renvoie ERROR_INVALID_FUNCTION.
-        // On ne propage donc pas l'erreur, on tente juste pour les fichiers normaux.
+        // On Windows, querying metadata on a physical drive returns ERROR_INVALID_FUNCTION.
+        // We do not propagate the error, fallback to files only.
         if let Ok(meta) = self.file.metadata() {
             if meta.is_file() {
                 return Ok(meta.len());
@@ -106,7 +108,7 @@ impl DeviceImpl {
                 return Ok(length as u64);
             } else {
                 let err = std::io::Error::last_os_error();
-                anyhow::bail!("Échec de DeviceIoControl (IOCTL_DISK_GET_LENGTH_INFO): {}", err);
+                anyhow::bail!("{}", crate::i18n::windows_ioctl_length_error(&err));
             }
         }
     }

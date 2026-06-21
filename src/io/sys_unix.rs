@@ -21,7 +21,7 @@ impl DeviceImpl {
 
         #[cfg(target_os = "linux")]
         {
-            // O_DIRECT désactive le cache page, O_SYNC garantit l'écriture physique
+            // O_DIRECT disables page cache, O_SYNC ensures physical write completion
             options.custom_flags(libc::O_DIRECT | libc::O_SYNC);
         }
 
@@ -30,42 +30,42 @@ impl DeviceImpl {
             Err(e) if e.raw_os_error() == Some(16) => { // EBUSY = 16 (Resource busy)
                 #[cfg(target_os = "macos")]
                 {
-                    tracing::warn!("Le périphérique est monté par macOS (Resource busy). Tentative de démontage automatique...");
-                    // diskutil utilise /dev/diskX, pas /dev/rdiskX
+                    tracing::warn!("{}", crate::i18n::Msg::MacosUnmountWarn.get());
+                    // diskutil uses /dev/diskX, not /dev/rdiskX
                     let base_path = path.replace("rdisk", "disk");
                     let status = std::process::Command::new("diskutil")
                         .args(&["unmountDisk", &base_path])
                         .status()
-                        .context("Échec de l'exécution de diskutil")?;
+                        .context("Failed to execute diskutil command")?;
 
                     if status.success() {
-                        tracing::info!("Démontage réussi. Réouverture...");
-                        options.open(path).with_context(|| format!("Impossible d'ouvrir {} même après démontage.", path))?
+                        tracing::info!("{}", crate::i18n::Msg::MacosUnmountSuccess.get());
+                        options.open(path).with_context(|| crate::i18n::macos_unmount_error_open(path))?
                     } else {
-                        return Err(e).context(format!("Impossible de démonter {}. Démontez-le manuellement avec l'Utilitaire de Disque.", base_path));
+                        return Err(e).context(crate::i18n::macos_unmount_error_dismount(&base_path));
                     }
                 }
                 #[cfg(not(target_os = "macos"))]
                 {
-                    return Err(e).context("Le périphérique est verrouillé par l'OS (Resource busy). Démontez-le d'abord.");
+                    return Err(e).context(crate::i18n::Msg::UnixLockBusy.get());
                 }
             }
-            Err(e) => return Err(e).with_context(|| format!("Impossible d'ouvrir le périphérique {}. Vérifiez vos privilèges (sudo).", path)),
+            Err(e) => return Err(e).with_context(|| crate::i18n::unix_open_error_sudo(path)),
         };
 
         #[cfg(target_os = "macos")]
         {
             let fd = file.as_raw_fd();
-            // Sur macOS, on utilise F_NOCACHE pour désactiver le cache
+            // On macOS, F_NOCACHE is used to disable OS caching
             let res = unsafe { libc::fcntl(fd, libc::F_NOCACHE, 1) };
             if res == -1 {
-                return Err(std::io::Error::last_os_error()).context("Impossible d'activer F_NOCACHE sur macOS");
+                return Err(std::io::Error::last_os_error()).context(crate::i18n::Msg::MacosFNoCacheError.get());
             }
         }
 
         let device = Self { file };
         
-        let sector_size = 4096; // 4K par défaut pour la compatibilité Direct I/O moderne
+        let sector_size = 4096; // Default to 4K sector size for modern Direct I/O compatibility
 
         Ok(BlockDevice {
             inner: device,

@@ -2,13 +2,17 @@ mod ui;
 mod io;
 mod drives;
 mod checker;
+mod i18n;
 
 use anyhow::Result;
 use tracing::{info, warn, error, Level};
 use tracing_subscriber::FmtSubscriber;
 
 fn main() -> Result<()> {
-    // Initialisation du système de log (tracing)
+    // Initialize the internationalization system
+    i18n::init();
+
+    // Initialize the logging system (tracing)
     let subscriber = FmtSubscriber::builder()
         .with_max_level(Level::INFO)
         .with_target(false)
@@ -16,52 +20,52 @@ fn main() -> Result<()> {
         .finish();
 
     tracing::subscriber::set_global_default(subscriber)
-        .expect("Échec de l'initialisation du logger");
+        .expect("Failed to initialize logging subscriber");
 
-    // Avertissement de sécurité
-    println!("=== AVERTISSEMENT DE SÉCURITÉ ===");
-    println!("Ce programme écrit directement sur le périphérique sélectionné.");
-    println!("Bien que les données originales soient sauvegardées et restaurées immédiatement,");
-    println!("une coupure d'alimentation inopinée pendant le processus PEUT entraîner");
-    println!("la corruption d'un bloc de données (4Ko).");
-    println!("Assurez-vous de ne cibler que des disques de test, ou acceptez ce risque minime.");
-    println!("=================================\n");
+    // Display safety warning to the user
+    println!("{}", i18n::Msg::SecurityWarningTitle.get());
+    println!("{}", i18n::Msg::SecurityWarningLine1.get());
+    println!("{}", i18n::Msg::SecurityWarningLine2.get());
+    println!("{}", i18n::Msg::SecurityWarningLine3.get());
+    println!("{}", i18n::Msg::SecurityWarningLine4.get());
+    println!("{}", i18n::Msg::SecurityWarningLine5.get());
+    println!("{}", i18n::Msg::SecurityWarningDivider.get());
 
     let config = ui::run_interactive_menu()?;
 
-    println!("\nConfiguration finale :");
-    println!("- Périphérique : {}", config.target_device);
-    println!("- Points à vérifier : {}", config.num_points);
+    println!("{}", i18n::Msg::FinalConfig.get());
+    println!("{}", i18n::final_config_device(&config.target_device));
+    println!("{}", i18n::final_config_points(config.num_points));
 
-    info!("Ouverture du périphérique (désactivation du cache OS)...");
+    info!("{}", i18n::Msg::OpeningDevice.get());
     let mut device = match io::BlockDevice::open(&config.target_device) {
         Ok(dev) => dev,
         Err(e) => {
-            error!("Erreur lors de l'ouverture du périphérique : {:#}", e);
+            error!("{}", i18n::error_opening_device(&e));
             return Err(e);
         }
     };
 
     let size_bytes = device.size().unwrap_or(0);
     let size_gb = size_bytes as f64 / 1_000_000_000.0;
-    info!("Capacité détectée : {:.2} Go", size_gb);
+    info!("{}", i18n::detected_capacity(size_gb));
 
-    info!("Début du traitement de Spot-Checking...");
+    info!("{}", i18n::Msg::StartingSpotCheck.get());
     let report = checker::run_spot_check(&mut device, config.num_points)?;
 
-    println!("\n=== RAPPORT D'ANALYSE ===");
-    println!("Points vérifiés avec succès : {} / {}", report.successful_points, report.total_points);
-    println!("Points falsifiés (Spoofing) : {}", report.failed_points);
-    println!("Erreurs de lecture/écriture : {}", report.error_points);
+    println!("{}", i18n::Msg::ReportTitle.get());
+    println!("{}", i18n::report_success(report.successful_points, report.total_points));
+    println!("{}", i18n::report_failed(report.failed_points));
+    println!("{}", i18n::report_error(report.error_points));
 
     if report.failed_points > 0 {
         let true_cap_gb = report.true_capacity as f64 / 1_000_000_000.0;
-        warn!("🚨 ALERTE : Ce périphérique ment sur sa capacité ! Il s'agit probablement d'un faux composant (Spoofed Capacity).");
-        warn!("💥 CAPACITÉ RÉELLE ESTIMÉE : {:.2} Go", true_cap_gb);
+        warn!("{}", i18n::Msg::AlertFakeDevice.get());
+        warn!("{}", i18n::alert_true_capacity(true_cap_gb));
     } else if report.error_points > 0 {
-        warn!("⚠️ L'analyse est incomplète à cause d'erreurs d'entrée/sortie matérielles.");
+        warn!("{}", i18n::Msg::AlertIncomplete.get());
     } else {
-        info!("✅ Le périphérique est LÉGITIME. Toute la capacité annoncée est physiquement présente et fonctionnelle.");
+        info!("{}", i18n::Msg::AlertLegit.get());
     }
 
     Ok(())

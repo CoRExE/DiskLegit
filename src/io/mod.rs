@@ -12,7 +12,7 @@ mod sys_windows;
 #[cfg(windows)]
 use sys_windows::DeviceImpl;
 
-/// Un tampon mémoire aligné, requis pour le Direct I/O.
+/// An aligned memory buffer, required for Direct I/O operations.
 pub struct AlignedBuffer {
     ptr: NonNull<u8>,
     layout: Layout,
@@ -20,12 +20,12 @@ pub struct AlignedBuffer {
 
 impl AlignedBuffer {
     pub fn new(size: usize, align: usize) -> Self {
-        assert!(align.is_power_of_two(), "L'alignement doit être une puissance de 2");
-        let layout = Layout::from_size_align(size, align).expect("Layout invalide");
+        assert!(align.is_power_of_two(), "Alignment must be a power of two");
+        let layout = Layout::from_size_align(size, align).expect("Invalid layout");
         let ptr = unsafe { alloc(layout) };
-        let ptr = NonNull::new(ptr).expect("Échec d'allocation mémoire pour AlignedBuffer");
+        let ptr = NonNull::new(ptr).expect("Memory allocation failed for AlignedBuffer");
         
-        // Initialiser à 0 par sécurité
+        // Initialize to zero for safety
         unsafe {
             std::ptr::write_bytes(ptr.as_ptr(), 0, layout.size());
         }
@@ -53,35 +53,35 @@ impl Drop for AlignedBuffer {
 unsafe impl Send for AlignedBuffer {}
 unsafe impl Sync for AlignedBuffer {}
 
-/// Représente un périphérique bloc physique (disque).
+/// Represents a physical block device.
 pub struct BlockDevice {
     inner: DeviceImpl,
     pub sector_size: usize,
 }
 
 impl BlockDevice {
-    /// Ouvre le périphérique de manière exclusive et sans cache OS.
+    /// Opens the device exclusively and disables OS caching.
     pub fn open(path: &str) -> Result<Self> {
         DeviceImpl::open(path)
     }
 
-    /// Lit un secteur dans le tampon aligné.
+    /// Reads a sector into the aligned buffer.
     pub fn read_sector(&mut self, offset: u64, buffer: &mut AlignedBuffer) -> Result<()> {
         if buffer.as_slice().len() % self.sector_size != 0 {
-            anyhow::bail!("La taille du buffer n'est pas un multiple de la taille du secteur.");
+            anyhow::bail!("{}", crate::i18n::Msg::IoSectorSizeMultipleError.get());
         }
         self.inner.read_sector(offset, buffer)
     }
 
-    /// Écrit le contenu du tampon aligné dans le secteur.
+    /// Writes the aligned buffer content to the sector.
     pub fn write_sector(&mut self, offset: u64, buffer: &AlignedBuffer) -> Result<()> {
         if buffer.as_slice().len() % self.sector_size != 0 {
-            anyhow::bail!("La taille du buffer n'est pas un multiple de la taille du secteur.");
+            anyhow::bail!("{}", crate::i18n::Msg::IoSectorSizeMultipleError.get());
         }
         self.inner.write_sector(offset, buffer)
     }
 
-    /// Retourne la taille totale du périphérique en octets.
+    /// Returns the total size of the device in bytes.
     pub fn size(&self) -> Result<u64> {
         self.inner.size()
     }
@@ -90,7 +90,6 @@ impl BlockDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::fs::File;
     use tempfile::NamedTempFile;
 
     #[test]
